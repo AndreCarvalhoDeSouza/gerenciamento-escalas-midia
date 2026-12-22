@@ -49,6 +49,20 @@ main {
     font-size: 2rem;
 }
 
+.offcanvas-body .nav-link,
+.offcanvas-body .nav-link:focus {
+    color: #212529;
+    background-color: transparent;
+    transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+@media (hover: hover) {
+    .offcanvas-body .nav-link:not(.active):hover {
+        background-color: #e7f1ff;
+        color: #0d6efd;
+    }
+}
+
 .card {
     border: none;
     border-radius: 10px;
