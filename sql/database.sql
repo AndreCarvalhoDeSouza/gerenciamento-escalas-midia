@@ -229,6 +229,8 @@ CREATE TABLE `LOG_AUDITORIA` (
   `log_ip` VARCHAR(45) NULL,
   PRIMARY KEY (`log_id`),
   KEY `idx_log_auditoria_data_hora` (`log_data_hora`),
+   CONSTRAINT `fk_log_auditoria_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `USUARIO` (`usuario_id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
   
 -- Carga inicial das funções permitidas
 INSERT IGNORE INTO `FUNCAO` (`funcao_descricao`, `funcao_status`)
