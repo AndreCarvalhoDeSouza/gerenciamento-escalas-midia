@@ -253,6 +253,7 @@ async function verificarAcesso(painelEsperado) {
         window.usuarioLogado = data.usuario;
 
         carregarResumoHome();
+		inicializarCadastrosBase();
     } catch (e) {
         window.location.href = '../index.php';
     }
@@ -295,6 +296,26 @@ function formatarDataBr(dataIso) {
 function formatarHoraBr(hora) {
     if (!hora) return '-';
     return hora.substring(0, 5);
+}
+
+function filtrarTabelaLocal(inputId, tabelaId) {
+	const input = document.getElementById(inputId); 
+	const tabela = document.getElementById(tabelaId); 
+	
+	if (!input || !tabela) {
+		return;
+	}
+	
+	input.addEventListener('input', function () {
+		const termo = this.value.toLowerCase().trim();
+		const linhas = tabela.querySelectorAll('tbody tr'); 
+		
+		linhas.forEach(tr => {
+			
+			const texto = tr.textContent.toLowerCase(); 
+			tr.style.display = texto.includes(termo) ? '' : 'none'; 
+		}); 
+	}); 
 }
 
 // Busca os dados da API e renderiza a mensagem de boas-vindas e os cards de indicadores na tela inicial.
@@ -345,4 +366,558 @@ function abrirModalEdicao(idModal, titulo, idTitulo) {
     bootstrap.Modal.getOrCreateInstance(
         document.getElementById(idModal)
     ).show();
+}
+
+// Gera automaticamente uma prévia do nome de usuário (primeiro.ultimo) sem acentos ao digitar o nome completo.
+function configurarPreviewUsername() {
+    const inputNome = document.getElementById('nomeUsuario');
+    const inputUser = document.getElementById('usernameUsuario');
+    if (!inputNome || !inputUser) return;
+
+    inputNome.addEventListener('input', function () {
+        const limpo = this.value
+            .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase().replace(/[^a-z\s]/g, '').trim();
+        const partes = limpo.split(/\s+/).filter(Boolean);
+        if (partes.length === 0) inputUser.value = '';
+        else if (partes.length === 1) inputUser.value = partes[0];
+        else inputUser.value = `${partes[0]}.${partes[partes.length - 1]}`;
+    });
+}
+
+// Busca a lista de usuários na API e preenche a tabela na tela, exibindo botões de ação apenas para administradores.
+async function carregarUsuarios() {
+    const tabela = document.getElementById('tabelaDadosUsuario');
+    if (!tabela) return;
+
+    const isAdmin = window.usuarioLogado?.perfil === 'ADMINISTRADOR';
+    const tbody = tabela.querySelector('tbody');
+
+    const { ok, data } = await apiRequest('../api/usuarios.php', { method: 'GET' });
+    if (!ok || !data.sucesso) return;
+
+    if (data.dados.length === 0) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="${isAdmin ? 9 : 6}"
+                    class="text-center text-muted py-4">
+                    Nenhum usuário cadastrado
+                </td>
+            </tr>
+        `;
+        return;
+    }
+
+    tbody.innerHTML = data.dados.map(u => {
+        const ativo = Number(u.usuario_status) === 1;
+        const badgeStatus = ativo
+            ? '<span class="badge bg-success">Ativo</span>'
+            : '<span class="badge bg-secondary">Inativo</span>';
+
+        const podeGerenciar = isAdmin;
+        const acoesHtml = podeGerenciar ? `
+			<button class="btn btn-sm btn-outline-primary me-1" title="Editar Usuário" onclick="editarUsuario(${u.usuario_id})">
+				<i class="fa-solid fa-pen-to-square"></i>
+			</button>
+            <button class="btn btn-sm btn-outline-warning me-1" title="Redefinir Senha" onclick="resetarSenhaUsuario(${u.usuario_id})">
+                <i class="fa-solid fa-key"></i>
+            </button>
+            <button class="btn btn-sm ${ativo ? 'btn-outline-danger' : 'btn-outline-success'}" title="${ativo ? 'Inativar' : 'Ativar'}" onclick="alternarStatusUsuario(${u.usuario_id})">
+                <i class="fa-solid ${ativo ? 'fa-user-slash' : 'fa-user-check'}"></i>
+            </button>
+        ` : '<span class="text-muted small">—</span>';
+
+        if (isAdmin) {
+            return `
+                <tr>
+                    <td>${u.usuario_id}</td>
+                    <td>${escaparHtml(u.usuario_nome_completo)}</td>
+                    <td><code>${escaparHtml(u.usuario_username)}</code></td>
+                    <td>${escaparHtml(u.funcoes_nomes || 'Nenhuma')}</td>
+                    <td>${escaparHtml(u.usuario_whatsapp || '-')}</td>
+                    <td>${escaparHtml(u.usuario_email || '-')}</td>
+                    <td>${escaparHtml(u.usuario_perfil)}</td>
+                    <td>${badgeStatus}</td>
+                    <td>${acoesHtml}</td>
+                </tr>
+            `;
+        } else {
+			return `
+				<tr>
+					<td>${escaparHtml(u.usuario_nome_completo)}</td>
+					<td>${escaparHtml(u.funcoes_nomes || 'Nenhuma')}</td>
+					<td>${escaparHtml(u.usuario_whatsapp || '-')}</td>
+					<td>${escaparHtml(u.usuario_email || '-')}</td>
+					<td>${escaparHtml(u.usuario_perfil)}</td>
+					<td>${badgeStatus}</td>
+				</tr>
+			`;
+		}
+    }).join('');
+}
+
+// Carrega os dados de um usuário específico no formulário modal para permitir a edição pelo administrador.
+async function editarUsuario(id) {
+    if (window.usuarioLogado?.perfil !== 'ADMINISTRADOR') {
+        await mostrarMensagem(
+			'Apenas administradores podem editar usuários.',
+			'error'
+		);
+        return;
+    }
+
+    const { ok, data } = await apiRequest('../api/usuarios.php', {
+        method: 'GET'
+    });
+
+    if (!ok || !data.sucesso) {
+        await mostrarMensagem(
+		'Não foi possível carregar os usuários.',
+		'error'
+		);
+        return;
+    }
+
+    const usuario = data.dados.find(
+        u => Number(u.usuario_id) === Number(id)
+    );
+
+    if (!usuario) {
+        await mostrarMensagem(
+			'Usuário não encontrado.',
+			'warning'
+		);
+        return;
+    }
+
+    const form = document.getElementById('formCadastrarUsuario');
+
+    form.reset();
+
+    edicaoUsuarioId = Number(id);
+
+    document.getElementById('nomeUsuario').value =
+        usuario.usuario_nome_completo;
+
+    document.getElementById('usernameUsuario').value =
+        usuario.usuario_username;
+
+    document.getElementById('nomeUsuario').disabled = true;
+    document.getElementById('usernameUsuario').disabled = true;
+
+    document.getElementById('whatsappUsuario').value =
+        usuario.usuario_whatsapp || '';
+
+    document.getElementById('emailUsuario').value =
+        usuario.usuario_email || '';
+
+    document.getElementById('perfilUsuario').value =
+        usuario.usuario_perfil;
+
+    const funcoesAtuais = String(usuario.funcoes_nomes || '')
+        .split(',')
+        .map(funcao => funcao.trim())
+        .filter(Boolean);
+
+    form.querySelectorAll('input[name="funcoes[]"]').forEach(chk => {
+        chk.checked = funcoesAtuais.includes(chk.value);
+    });
+
+    alterarBotaoFormulario(form, 'Atualizar Registro');
+
+    abrirModalEdicao(
+        'modalCadastrarUsuario',
+        'Editar Usuário',
+        'modalUsuarioLabel'
+    );
+}
+
+// Envia uma requisição à API para ativar ou inativar um usuário e atualiza os dados na tela.
+async function alternarStatusUsuario(id) {
+    if (!await confirmarAcao('Deseja alterar o status (Ativo/Inativo) deste usuário?')) return;
+    const { ok, data } = await apiRequest('../api/usuarios.php', {
+        method: 'POST',
+        body: JSON.stringify({ acao: 'toggle_status', usuario_id: id })
+    });
+    await mostrarMensagem(
+    data.mensagem,
+    ok && data.sucesso ? 'success' : 'error'
+	);
+    if (ok && data.sucesso) {
+        carregarUsuarios();
+        carregarResumoHome();
+    }
+}
+
+// Solicita à API a geração de uma nova senha provisória para o usuário e exibe as credenciais na tela.
+async function resetarSenhaUsuario(id) {
+    if (!await confirmarAcao('Gerar uma nova senha provisória para este usuário?')) return;
+    const { ok, data } = await apiRequest('../api/usuarios.php', {
+        method: 'POST',
+        body: JSON.stringify({ acao: 'resetar_senha', usuario_id: id })
+    });
+    if (ok && data.sucesso) {
+		await mostrarMensagem(
+		`Senha redefinida!
+
+	Login: ${data.username}
+	Nova Senha Provisória: ${data.senha_provisoria}
+
+	Anote e repasse ao usuário. Ele deverá alterá-la no próximo acesso.`,
+		'success'
+		);
+        carregarUsuarios();
+    } else {
+        await mostrarMensagem(
+			data.mensagem,
+			ok && data.sucesso ? 'success' : 'error'
+		);
+    }
+}
+
+// Busca as funções cadastradas na API e renderiza a tabela correspondente com o botão de ativação/inativação.
+async function carregarFuncoes() {
+    const tabela = document.getElementById('tabelaDadosFuncao');
+    if (!tabela) return;
+    const tbody = tabela.querySelector('tbody');
+
+    const { ok, data } = await apiRequest('../api/funcoes.php', { method: 'GET' });
+    if (!ok || !data.sucesso) return;
+
+    if (data.dados.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted py-4">Nenhuma função cadastrada</td></tr>';
+        return;
+    }
+
+    tbody.innerHTML = data.dados.map(f => {
+        const ativo = Number(f.funcao_status) === 1;
+        return `
+            <tr>
+                <td>${f.funcao_id}</td>
+                <td>${escaparHtml(f.funcao_descricao)}</td>
+                <td>${ativo ? '<span class="badge bg-success">Ativa</span>' : '<span class="badge bg-secondary">Inativa</span>'}</td>
+                <td>
+                    <button class="btn btn-sm ${ativo ? 'btn-outline-danger' : 'btn-outline-success'}" onclick="alternarStatusFuncao(${f.funcao_id})">
+                        ${ativo ? '<i class="fa-solid fa-ban"></i>' : '<i class="fa-solid fa-check"></i>'}
+                    </button>
+                </td>
+            </tr>
+        `;
+    }).join('');
+}
+
+// Alterna o status (ativo/inativo) de uma função na API e recarrega a tabela e as opções de escala.
+async function alternarStatusFuncao(id) {
+    const { ok, data } = await apiRequest('../api/funcoes.php', {
+        method: 'POST',
+        body: JSON.stringify({ acao: 'toggle_status', funcao_id: id })
+    });
+    await mostrarMensagem(
+		data.mensagem,
+		ok && data.sucesso ? 'success' : 'error'
+	);
+    if (ok && data.sucesso) {
+        carregarFuncoes();
+    }
+}
+
+// Carrega os tipos de evento da API para preencher tanto o campo de seleção (select) quanto a tabela de listagem.
+async function carregarTiposEvento() {
+    const tabela = document.getElementById('tabelaDadosTipoEvento');
+    const selectTipo = document.getElementById('tipoEvento');
+    if (!tabela && !selectTipo) return;
+
+    const { ok, data } = await apiRequest('../api/tipos_evento.php', { method: 'GET' });
+    if (!ok || !data.sucesso) return;
+
+    const lista = data.dados || [];
+
+    if (selectTipo) {
+        selectTipo.innerHTML = '<option value="">Selecione o tipo do evento...</option>' +
+            lista
+                .filter(t => Number(t.tipo_evento_status) === 1)
+                .map(t => `<option value="${t.tipo_evento_id}">${escaparHtml(t.tipo_evento_descricao)}</option>`)
+                .join('');
+    }
+
+    if (tabela) {
+        const tbody = tabela.querySelector('tbody');
+
+        if (lista.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted py-4">Nenhum tipo de evento cadastrado</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = lista.map(t => {
+            const ativo = Number(t.tipo_evento_status) === 1;
+            return `
+                <tr>
+                    <td>${t.tipo_evento_id}</td>
+                    <td>${escaparHtml(t.tipo_evento_descricao)}</td>
+                    <td>${ativo ? '<span class="badge bg-success">Ativo</span>' : '<span class="badge bg-secondary">Inativo</span>'}</td>
+                    <td>
+                        <button class="btn btn-sm btn-outline-primary me-1" onclick="editarTipoEvento(${t.tipo_evento_id})">
+                            <i class="fa-solid fa-pen"></i>
+                        </button>
+                        <button class="btn btn-sm ${ativo ? 'btn-outline-danger' : 'btn-outline-success'}" onclick="alternarStatusTipoEvento(${t.tipo_evento_id})">
+                            ${ativo ? '<i class="fa-solid fa-ban"></i>' : '<i class="fa-solid fa-check"></i>'}
+                        </button>
+                    </td>
+                </tr>
+            `;
+        }).join('');
+    }
+}
+
+let tipoEventoEmEdicao = null;
+
+// Busca os dados de um tipo de evento pelo ID e abre o modal de formulário preenchido para edição.
+async function editarTipoEvento(id) {
+    const { ok, data } = await apiRequest('../api/tipos_evento.php', {
+        method: 'GET'
+    });
+
+    if (!ok || !data.sucesso) {
+        await mostrarMensagem(
+            'Não foi possível carregar os tipos de evento.',
+            'error'
+        );
+        return;
+    }
+
+    const tipo = data.dados.find(
+        t => Number(t.tipo_evento_id) === Number(id)
+    );
+
+    if (!tipo) {
+        await mostrarMensagem(
+            'Tipo de evento não encontrado.',
+            'warning'
+        );
+        return;
+    }
+
+    const form = document.getElementById('formCadastrarTipoEvento');
+
+    tipoEventoEmEdicao = Number(id);
+
+    document.getElementById('descricaoTipoEvento').value =
+        tipo.tipo_evento_descricao;
+
+    alterarBotaoFormulario(form, 'Salvar alterações');
+
+    bootstrap.Modal.getOrCreateInstance(
+        document.getElementById('modalCadastrarTipoEvento')
+    ).show();
+}
+
+// Alterna o status (ativo/inativo) de um tipo de evento na API e atualiza a lista na tela.
+async function alternarStatusTipoEvento(id) {
+    const { ok, data } = await apiRequest('../api/tipos_evento.php', {
+        method: 'POST',
+        body: JSON.stringify({ acao: 'toggle_status', tipo_evento_id: id })
+    });
+    await mostrarMensagem(
+		data.mensagem,
+		ok && data.sucesso ? 'success' : 'error'
+	);
+    if (ok && data.sucesso) carregarTiposEvento();
+}
+
+// Inicializa os filtros de busca, carrega as tabelas iniciais e configura o envio dos formulários de Usuários, Funções e Tipos de Evento.
+function inicializarCadastrosBase() {
+    configurarPreviewUsername();
+    filtrarTabelaLocal('campoBuscaUsuario', 'tabelaDadosUsuario');
+    filtrarTabelaLocal('campoBuscaFuncao', 'tabelaDadosFuncao');
+    filtrarTabelaLocal('campoBuscaTipoEvento', 'tabelaDadosTipoEvento');
+
+    carregarUsuarios();
+    carregarFuncoes();
+    carregarTiposEvento();
+
+    const formUsuario = document.getElementById('formCadastrarUsuario');
+	if (formUsuario) {
+		formUsuario.addEventListener('submit', async function (e) {
+			e.preventDefault();
+				
+			const liberarEnvio = bloquearEnvioFormulario(formUsuario);
+			if (!liberarEnvio) return;
+
+			try {
+				const funcoesMarcadas = Array.from(formUsuario.querySelectorAll('input[name="funcoes[]"]:checked')).map(el => el.value);
+
+				const payload = {
+					acao: edicaoUsuarioId ? 'editar' : 'criar',
+					usuario_id: edicaoUsuarioId,
+					nomeUsuario: document.getElementById('nomeUsuario').value,
+					whatsappUsuario: document.getElementById('whatsappUsuario').value,
+					emailUsuario: document.getElementById('emailUsuario').value,
+					perfilUsuario: document.getElementById('perfilUsuario').value,
+					funcoes: funcoesMarcadas
+					};
+
+				const { ok, data } = await apiRequest('../api/usuarios.php', {
+					method: 'POST',
+					body: JSON.stringify(payload)
+				});
+
+				if (ok && data.sucesso) {
+					bootstrap.Modal.getInstance(
+						document.getElementById('modalCadastrarUsuario')
+					)?.hide();
+
+					formUsuario.reset();
+
+					document.getElementById('nomeUsuario').disabled = false;
+					document.getElementById('usernameUsuario').disabled = false;
+
+					edicaoUsuarioId = null;
+
+					alterarBotaoFormulario(formUsuario, 'Salvar Cadastro');
+
+					if (data.username) {
+						await mostrarMensagem(
+							`${data.mensagem}\n\nUsername: ${data.username}\nSenha Provisória: ${data.senha_provisoria}\n\nAnote e envie ao usuário para o primeiro acesso.`,
+							'success'
+						);
+					} else {
+						await mostrarMensagem(
+							data.mensagem,
+							ok && data.sucesso ? 'success' : 'error'
+						);
+					}
+
+					carregarUsuarios();
+					carregarResumoHome();
+				} else {
+                    await fecharModalAntesDeMensagem(
+                        'modalCadastrarUsuario',
+                        data.mensagem || 'Erro ao cadastrar usuário.',
+                        'error'
+                    );
+                }
+			} catch (erro) {
+				console.error('Erro ao cadastrar:', erro);
+				await mostrarMensagem(
+					'Não foi possível concluir o cadastro. Verifique sua conexão e tente novamente.',
+					'error'
+				);
+			} finally {
+				liberarEnvio();
+			}
+		});
+		
+		document.getElementById('modalCadastrarUsuario')
+			?.addEventListener('hidden.bs.modal', function () {
+				formUsuario.reset();
+				edicaoUsuarioId = null;
+
+				document.getElementById('nomeUsuario').disabled = false;
+				document.getElementById('usernameUsuario').disabled = false;
+
+				alterarBotaoFormulario(formUsuario, 'Salvar Cadastro');
+
+				document.getElementById('modalUsuarioLabel').textContent =
+					'Cadastrar Usuário';
+			});
+	}
+
+    const formFuncao = document.getElementById('formCadastrarFuncao');
+    if (formFuncao) {
+        formFuncao.addEventListener('submit', async function (e) {
+            e.preventDefault();
+			
+			const liberarEnvio = bloquearEnvioFormulario(formFuncao);
+			if (!liberarEnvio) return;
+
+			try {
+				const { ok, data } = await apiRequest('../api/funcoes.php', {
+					method: 'POST',
+					body: JSON.stringify({
+						acao: 'criar',
+						nomeFuncao: document.getElementById('nomeFuncao').value
+					})
+				});
+				await mostrarMensagem(
+					data.mensagem,
+					ok && data.sucesso ? 'success' : 'error'
+				);
+				if (ok && data.sucesso) {
+					bootstrap.Modal.getInstance(document.getElementById('modalCadastrarFuncao'))?.hide();
+					formFuncao.reset();
+					carregarFuncoes();
+				}
+	        } catch (erro) {
+				console.error('Erro ao cadastrar:', erro);
+				await mostrarMensagem(
+					'Não foi possível concluir o cadastro. Verifique sua conexão e tente novamente.',
+					'error'
+				);
+			} finally {
+				liberarEnvio();
+			}
+        });
+    }
+
+    const formTipoEvento = document.getElementById('formCadastrarTipoEvento');
+
+	if (formTipoEvento) {
+		formTipoEvento.addEventListener('submit', async function (e) {
+			e.preventDefault();
+
+			const liberarEnvio = bloquearEnvioFormulario(formTipoEvento);
+			if (!liberarEnvio) return;
+
+			const campoDescricao = document.getElementById('descricaoTipoEvento');
+			const botaoSubmit = formTipoEvento.querySelector('button[type="submit"]');
+
+			const editando = tipoEventoEmEdicao !== null;
+
+			try {
+				const { ok, data } = await apiRequest('../api/tipos_evento.php', {
+					method: 'POST',
+					body: JSON.stringify({
+						acao: editando ? 'editar' : 'criar',
+						...(editando ? { tipo_evento_id: tipoEventoEmEdicao } : {}),
+						descricaoTipoEvento: campoDescricao.value.trim()
+					})
+				});
+
+				if (ok && data.sucesso) {
+                await fecharModalAntesDeMensagem(
+                    'modalCadastrarTipoEvento',
+                    data.mensagem,
+                    'success'
+                );
+					formTipoEvento.reset();
+					tipoEventoEmEdicao = null;
+					botaoSubmit.textContent = 'Cadastrar';
+
+					carregarTiposEvento();
+				} else {
+                    await fecharModalAntesDeMensagem(
+                        'modalCadastrarTipoEvento',
+                        data.mensagem,
+                        'error'
+                    );
+                }
+			} catch (erro) {
+				console.error('Erro ao salvar tipo de evento:', erro);
+
+				await mostrarMensagem(
+					'Não foi possível concluir a operação. Verifique sua conexão e tente novamente.',
+					'error'
+				);
+			} finally {
+				liberarEnvio();
+			}
+		});
+		document.getElementById('modalCadastrarTipoEvento')
+			?.addEventListener('hidden.bs.modal', function () {
+				formTipoEvento.reset();
+				tipoEventoEmEdicao = null;
+
+				alterarBotaoFormulario(formTipoEvento, 'Cadastrar');
+			});
+	}
 }
