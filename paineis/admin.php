@@ -1,3 +1,7 @@
+<?php
+require_once __DIR__ . '/../includes/auth.php';
+$usuario = exigirAcessoPagina(['ADMINISTRADOR']);
+?>
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -128,7 +132,7 @@
                                 </thead>
                                 <tbody>
                                     <tr>
-                                        <td colspan="9" class="text-center text-muted py-4">Nenhum usuário cadastrada</td>
+                                        <td colspan="9" class="text-center text-muted py-4">Nenhum usuário cadastrado</td>
                                     </tr>
                                 </tbody>
                             </table>

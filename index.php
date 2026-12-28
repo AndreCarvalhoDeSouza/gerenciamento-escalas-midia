@@ -1,8 +1,18 @@
+<?php
+require_once __DIR__ . '/includes/auth.php';
+
+if (!empty($_SESSION['usuario']) && empty($_SESSION['usuario']['deve_trocar_senha'])) {
+    $destino = $_SESSION['usuario']['destino'] ?? 'paineis/member.php';
+    header('Location: ' . $destino);
+    exit;
+}
+?>
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<meta name="csrf-token" content="<?= htmlspecialchars(obterTokenCsrf(), ENT_QUOTES, 'UTF-8') ?>">
     <title>Sistema de Gerenciamento de Escalas</title>
     <link rel="icon" type="image/jpeg" href="images/icon-ad-toledo.jpg">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
@@ -65,7 +75,7 @@
                         </div>
 
                         <div class="mb-3">
-                            <button type="submit" 
+                            <button type="submit" id ="btnEntrar"
                             class="btn btn-primary w-100 py-2 fw-semibold">
                                 Entrar
                             </button>
@@ -80,5 +90,8 @@
         <p class="mb-1">&copy; Assembleia de Deus em Toledo. Todos os direitos reservados.</p>
         <p class="mb-0">Desenvolvido por: André Carvalho de Souza</p>
     </footer>
+	
+	<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="js/script.js"></script>
 </body>
 </html>

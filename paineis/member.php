@@ -1,3 +1,7 @@
+<?php
+require_once __DIR__ . '/../includes/auth.php';
+$usuario = exigirAcessoPagina(['MEMBRO']);
+?>
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
