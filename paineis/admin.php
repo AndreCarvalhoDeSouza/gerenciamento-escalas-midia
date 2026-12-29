@@ -306,8 +306,16 @@ $usuario = exigirAcessoPagina(['ADMINISTRADOR']);
                             <span class="fw-bold me-1">&#43;</span> Cadastrar Solicitação de Troca
                         </a>
                     </div>
-                    <div class="mb-3">
-                        <input type="text" id="campoBuscaSolicitacaoTroca" class="form-control" placeholder="Filtrar solicitações de troca por usuário de origem, evento ou data da escala...">
+                    <div class="row">
+                        <div class="col-md-10 mb-3">
+                            <input type="text" id="campoBuscaDisponibilidade" class="form-control" placeholder="Filtrar disponibilidades por usuário ou situação de acordo com o tipo selecionado ao lado...">
+                        </div>
+                        <div class="col-md-2 mb-3">
+                            <select class="form-select" id="campoFiltroTipoDisponibilidade" name="campoFiltroTipoDisponibilidade">
+                                <option value="Recorrente">Recorrente</option>
+                                <option value="Pontual">Pontual</option>
+                            </select>
+                        </div>
                     </div>
                     <div class="table-responsive">
                         <table id="tabelaDadosSolicitacaoTroca" class="table table-hover align-middle text-nowrap">
