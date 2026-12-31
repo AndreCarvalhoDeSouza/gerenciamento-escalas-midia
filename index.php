@@ -85,6 +85,37 @@ if (!empty($_SESSION['usuario']) && empty($_SESSION['usuario']['deve_trocar_senh
             </div>
         </div>
     </main>
+	
+	<div class="modal fade" id="modalTrocarSenha" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold">Primeiro Acesso - Alterar Senha</h5>
+                </div>
+                <form id="formTrocarSenha">
+                    <div class="modal-body">
+                        <p class="small text-muted">Por segurança, defina uma nova senha pessoal (mínimo de 8 caracteres, com maiúscula, minúscula, número e caractere especial) para continuar.</p>
+                        <div id="trocaSenhaAlert" class="alert alert-danger d-none py-2 small"></div>
+                        <div class="mb-3">
+                            <label for="novaSenha" class="form-label">Nova Senha</label>
+                            <div class="input-group">
+                                <input type="password" id="novaSenha" class="form-control" minlength="8" maxlength="72" required>
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label for="confirmarSenha" class="form-label">Confirmar Nova Senha</label>
+                            <div class="input-group">
+                                <input type="password" id="confirmarSenha" class="form-control" minlength="8" maxlength="72" required>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="submit" class="btn btn-primary w-100">Salvar Nova Senha e Entrar</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
 
     <footer class="text-center text-muted small py-3">
         <p class="mb-1">&copy; Assembleia de Deus em Toledo. Todos os direitos reservados.</p>

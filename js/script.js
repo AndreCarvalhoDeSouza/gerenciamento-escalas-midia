@@ -237,6 +237,36 @@ if (loginForm) {
     });
 }
 
+const formTrocarSenha = document.getElementById('formTrocarSenha');
+
+// Verifica o envio do formulário de troca de senha, valida os dados via API e redireciona ou exibe um alerta de erro
+if (formTrocarSenha) {
+    formTrocarSenha.addEventListener('submit', async function (event) {
+        event.preventDefault();
+
+        const novaSenha = document.getElementById('novaSenha').value;
+        const confirmarSenha = document.getElementById('confirmarSenha').value;
+        const alerta = document.getElementById('trocaSenhaAlert');
+
+        alerta.classList.add('d-none');
+
+        const { ok, data } = await apiRequest('api/trocar_senha.php', {
+            method: 'POST',
+            body: JSON.stringify({
+                nova_senha: novaSenha,
+                confirmar_senha: confirmarSenha
+            })
+        });
+
+        if (ok && data.sucesso) {
+            window.location.href = data.destino;
+        } else {
+            alerta.textContent = data.mensagem || 'Não foi possível alterar a senha.';
+            alerta.classList.remove('d-none');
+        }
+    });
+}
+
 // Valida a sessão e a permissão do usuário, se autorizado, inicializa os módulos do painel
 async function verificarAcesso(painelEsperado) {
     const mapaPerfis = {admin: 'ADMINISTRADOR', leader: 'LIDERANCA', member: 'MEMBRO'};
@@ -254,8 +284,9 @@ async function verificarAcesso(painelEsperado) {
         window.usuarioLogado = data.usuario;
 
         carregarResumoHome();
-		inicializarOperacional();
 		inicializarCadastrosBase();
+		inicializarOperacional();
+		inicializarTrocasEAuditoria();
     } catch (e) {
         window.location.href = '../index.php';
     }
@@ -632,6 +663,7 @@ async function alternarStatusUsuario(id) {
         carregarUsuarios();
 		carregarSelectUsuariosDisponibilidade();
 		carregarOpcoesEscala();
+		carregarOpcoesTroca();
         carregarResumoHome();
     }
 }
@@ -872,6 +904,7 @@ function inicializarCadastrosBase() {
 					carregarUsuarios();
 					carregarSelectUsuariosDisponibilidade();
 					carregarOpcoesEscala();
+					carregarOpcoesTroca();
 					carregarResumoHome();
 				} else {
                     await fecharModalAntesDeMensagem('modalCadastrarUsuario', data.mensagem || 'Erro ao cadastrar usuário.', 'error');
@@ -1229,6 +1262,7 @@ async function concluirEvento(id, horaInicio) {
         carregarEventos();
         carregarOpcoesEscala();
         carregarEscalas();
+		carregarOpcoesTroca();
         carregarResumoHome();
     }
 }
@@ -1246,6 +1280,7 @@ async function cancelarEvento(id) {
     if (ok && data.sucesso) {
         carregarEventos();
         carregarOpcoesEscala();
+		carregarOpcoesTroca();
         carregarResumoHome();
     }
 }
@@ -1666,6 +1701,7 @@ async function responderEscala(escalaId, acao) {
 
     if (ok && data.sucesso) {
         carregarEscalas();
+		carregarOpcoesTroca();
         carregarResumoHome();
     }
 }
@@ -1756,6 +1792,7 @@ function inicializarOperacional() {
 			});
 		});
 
+		// Envio do formulário: cadastro ou edição.
 		formDisponibilidade.addEventListener('submit', async function (e) {
 			e.preventDefault();
 
@@ -1765,7 +1802,11 @@ function inicializarOperacional() {
 			try {
 
 				let payload;
-				
+
+				// ==========================================
+				// MODO EDIÇÃO
+				// ==========================================
+
 				if (edicaoDisponibilidade) {
 
 					payload = {
@@ -1819,6 +1860,10 @@ function inicializarOperacional() {
 
 				}
 
+				// ==========================================
+				// MODO CADASTRO
+				// ==========================================
+
 				else {
 
 					const recorrencia = {};
@@ -1857,6 +1902,10 @@ function inicializarOperacional() {
 						observacoesDisponibilidade: document.getElementById('observacoesDisponibilidade').value
 					};
 				}
+
+				// ==========================================
+				// ENVIO PARA A API
+				// ==========================================
 
 				const { ok, data } = await apiRequest('../api/disponibilidades.php', {
 					method: 'POST',
@@ -1944,6 +1993,7 @@ function inicializarOperacional() {
 					edicaoEscalaId = null;
 					alterarBotaoFormulario(formEscala, 'Salvar Cadastro');
 					carregarEscalas();
+					carregarOpcoesTroca();
 					carregarResumoHome();
 				} else {
                     await fecharModalAntesDeMensagem('modalCadastrarEscala', data.mensagem, 'error');
@@ -1965,5 +2015,558 @@ function inicializarOperacional() {
 
 				document.getElementById('modalEscalaLabel').textContent = 'Cadastrar Escala';
 			});
+    }
+}
+
+let cacheOpcoesTroca = { escalas: [], substitutos: [] };
+let listenersTrocaConfigurados = false;
+
+// Busca na API as escalas disponíveis e os substitutos elegíveis, preenchendo a tabela de seleção no modal
+async function carregarOpcoesTroca() {
+    const tbody = document.querySelector('#tabelaEscalasModalTroca tbody');
+    if (!tbody) return;
+
+    const { ok, data } = await apiRequest('../api/trocas.php?acao=opcoes_troca', { method: 'GET' });
+    if (!ok || !data.sucesso) return;
+
+    cacheOpcoesTroca = data;
+    const escalas = data.escalas || [];
+
+    if (escalas.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-4">Nenhuma escala disponível para troca</td></tr>';
+        return;
+    }
+
+    tbody.innerHTML = escalas.map(es => `
+        <tr>
+            <td>${formatarDataBr(es.evento_data)}</td>
+            <td>${escaparHtml(es.evento_nome)}</td>
+            <td>${escaparHtml(es.funcao_nome)}</td>
+            <td>${escaparHtml(es.usuario_nome || '-')}</td>
+            <td class="text-end">
+                <button type="button" class="btn btn-sm btn-primary" onclick="selecionarEscalaParaTroca(${es.escala_id})">
+                    Selecionar
+                </button>
+            </td>
+        </tr>
+    `).join('');
+
+    if (!listenersTrocaConfigurados) {
+        listenersTrocaConfigurados = true;
+        filtrarTabelaLocal('campoBuscaEscalaModalTroca', 'tabelaEscalasModalTroca');
+    }
+}
+
+// Preenche o formulário de solicitação com os dados da escala escolhida, filtra os substitutos habilitados e alterna os modais
+function selecionarEscalaParaTroca(escalaId) {
+    const es = (cacheOpcoesTroca.escalas || []).find(item => Number(item.escala_id) === Number(escalaId));
+    if (!es) {
+		return;
+	}
+
+    const inputId = document.getElementById('escalaSolicitacaoTroca');
+    const inputTexto = document.getElementById('escalaSelecionadaTexto');
+    if (inputId) {
+		inputId.value = es.escala_id;
+	}
+    if (inputTexto) {
+		inputTexto.value = `${es.evento_nome} - ${es.funcao_nome} (${formatarDataBr(es.evento_data)})`;
+	}
+
+    const inputData = document.getElementById('dataEscalaSolicitacaoTroca');
+    const inputFuncao = document.getElementById('funcaoSolicitacaoTroca');
+    const inputEvento = document.getElementById('eventoSolicitacaoTroca');
+
+    if (inputData) {
+		inputData.value = es.evento_data || '';
+	}
+    if (inputFuncao) {
+		inputFuncao.value = es.funcao_nome || '';
+	}
+    if (inputEvento) {
+		inputEvento.value = es.evento_nome || '';
+	}
+
+    const selectDestino = document.getElementById('usuarioDestinoSolicitacaoTroca');
+    if (selectDestino) {
+        const elegiveis = (cacheOpcoesTroca.substitutos || []).filter(u => {
+            const funcoes = String(u.funcoes_ids || '').split(',');
+            return String(u.usuario_id) !== String(es.usuario_id) && funcoes.includes(String(es.funcao_id));
+        });
+
+        selectDestino.innerHTML = '<option value="">Qualquer membro habilitado (troca aberta)...</option>' +
+            elegiveis.map(u => `<option value="${u.usuario_id}">${escaparHtml(u.usuario_nome_completo)}</option>`).join('');
+    }
+
+    const modalSelecaoEl = document.getElementById('modalSelecionarEscalaTroca');
+    const modalCadastroEl = document.getElementById('modalCadastrarSolicitacaoTroca');
+
+    if (modalSelecaoEl && modalCadastroEl) {
+        modalSelecaoEl.addEventListener('hidden.bs.modal', function reabrirCadastro() {
+            bootstrap.Modal.getOrCreateInstance(modalCadastroEl).show();
+        }, { once: true });
+
+        bootstrap.Modal.getInstance(modalSelecaoEl)?.hide();
+    }
+}
+
+// Retorna uma etiqueta HTML estilizada do Bootstrap de acordo com o status atual da solicitação de troca
+function formatarBadgeStatusTroca(status) {
+    const mapa = {
+        AGUARDANDO_SUBSTITUTO: '<span class="badge bg-warning text-dark">Aguardando Substituto</span>',
+        RECUSADA_PELO_SUBSTITUTO: '<span class="badge bg-danger">Recusada pelo Substituto</span>',
+        AGUARDANDO_LIDERANCA: '<span class="badge bg-info text-dark">Aguardando Liderança</span>',
+        APROVADA: '<span class="badge bg-success">Aprovada</span>',
+        RECUSADA_PELA_LIDERANCA: '<span class="badge bg-danger">Recusada pela Liderança</span>',
+        CANCELADA: '<span class="badge bg-secondary">Cancelada</span>'
+    };
+    return mapa[status] || `<span class="badge bg-secondary">${escaparHtml(status)}</span>`;
+	
+	//Aguardando substituto aparece após a abertura da solicitação
+	//Aguardando liderança aparece se o usuário de destino aceitar a troca
+	//Aprovada aparece se a liderança aprovar
+}
+
+// Carrega e renderiza a lista de solicitações de troca na tabela principal, adaptando as colunas e botões de ação ao perfil do usuário
+async function carregarSolicitacoesTroca() {
+    const tabela = document.getElementById('tabelaDadosSolicitacaoTroca');
+    if (!tabela) {
+		return;
+	}
+
+    const perfil = window.usuarioLogado?.perfil;
+    const isAdmin = perfil === 'ADMINISTRADOR';
+    const isLider = perfil === 'LIDERANCA';
+    const isMembro = perfil === 'MEMBRO';
+    const tbody = tabela.querySelector('tbody');
+
+    const url = isMembro ? '../api/trocas.php?filtro=minhas' : '../api/trocas.php';
+    const { ok, data } = await apiRequest(url, { method: 'GET' });
+    if (!ok || !data.sucesso) {
+		return;
+	}
+
+    const lista = data.dados || [];
+    if (lista.length === 0) {
+        const cols = isAdmin ? 13 : (isMembro ? 10 : 12);
+        tbody.innerHTML = `<tr><td colspan="${cols}" class="text-center text-muted py-4">Nenhuma solicitação cadastrada</td></tr>`;
+        return;
+    }
+
+    tbody.innerHTML = lista.map(t => {
+        const id = t.solicitacao_troca_id;
+        const status = t.solicitacao_troca_status;
+        const uid = Number(window.usuarioLogado?.id);
+        let acoesHtml = '<span class="text-muted small">—</span>';
+
+        if (isMembro) {
+            if (['AGUARDANDO_SUBSTITUTO', 'AGUARDANDO_LIDERANCA'].includes(status) && Number(t.usuario_origem_id) === uid) {
+                acoesHtml = `<button class="btn btn-sm btn-outline-secondary" onclick="cancelarTroca(${id})" title="Cancelar Solicitação"><i class="fa-solid fa-ban"></i></button>`;
+            }
+            return `
+                <tr>
+                    <td>${formatarDataBr(t.evento_data)}</td>
+                    <td>${escaparHtml(t.evento_nome)}</td>
+                    <td>${escaparHtml(t.funcao_nome)}</td>
+                    <td>${escaparHtml(t.usuario_destino_nome || 'Em aberto')}</td>
+                    <td>${escaparHtml(t.solicitacao_troca_data_local || '-')}</td>
+                    <td>${escaparHtml(t.data_resposta_substituto_local || '-')}</td>
+                    <td>${escaparHtml(t.data_decisao_lideranca_local || '-')}</td>
+                    <td>${escaparHtml(t.solicitacao_troca_motivo)}</td>
+                    <td>${formatarBadgeStatusTroca(status)}</td>
+                    <td>${acoesHtml}</td>
+                </tr>
+            `;
+        }
+
+        if (status === 'AGUARDANDO_SUBSTITUTO' && Number(t.usuario_destino_id) === uid) {
+            acoesHtml = `
+                <button class="btn btn-sm btn-outline-success me-1" onclick="responderSubstitutoTroca(${id}, 'ACEITAR')" title="Aceitar Substituição"><i class="fa-solid fa-check"></i></button>
+                <button class="btn btn-sm btn-outline-danger" onclick="responderSubstitutoTroca(${id}, 'RECUSAR')" title="Recusar Substituição"><i class="fa-solid fa-xmark"></i></button>
+            `;
+        } else if ((isAdmin || isLider) && status === 'AGUARDANDO_LIDERANCA') {
+            const precisaEscolherDestino = !t.usuario_destino_id;
+            acoesHtml = `
+                <button class="btn btn-sm btn-success me-1" onclick="decidirLiderancaTroca(${id}, 'APROVAR', ${precisaEscolherDestino}, ${Number(t.usuario_origem_id)}, ${Number(t.funcao_id)})" title="Aprovar Troca"><i class="fa-solid fa-check-double"></i></button>
+                <button class="btn btn-sm btn-danger me-1" onclick="decidirLiderancaTroca(${id}, 'RECUSAR', false, 0, 0)" title="Rejeitar Troca"><i class="fa-solid fa-ban"></i></button>
+            `;
+        } else if ((isAdmin || isLider) && status === 'AGUARDANDO_SUBSTITUTO') {
+            acoesHtml = `<button class="btn btn-sm btn-outline-secondary" onclick="cancelarTroca(${id})" title="Cancelar Solicitação"><i class="fa-solid fa-ban"></i></button>`;
+        }
+
+        return `
+            <tr>
+                ${isAdmin ? `<td>${id}</td>` : ''}
+                <td>${formatarDataBr(t.evento_data)}</td>
+                <td>${escaparHtml(t.evento_nome)}</td>
+                <td>${escaparHtml(t.funcao_nome)}</td>
+                <td>${escaparHtml(t.usuario_origem_nome)}</td>
+                <td>${escaparHtml(t.usuario_destino_nome || 'Em aberto')}</td>
+                <td>${escaparHtml(t.usuario_responsavel_nome || '-')}</td>
+                <td>${escaparHtml(t.solicitacao_troca_data_local || '-')}</td>
+                <td>${escaparHtml(t.data_resposta_substituto_local || '-')}</td>
+                <td>${escaparHtml(t.data_decisao_lideranca_local || '-')}</td>
+                <td>${escaparHtml(t.solicitacao_troca_motivo)}</td>
+                <td>${formatarBadgeStatusTroca(status)}</td>
+                <td>${acoesHtml}</td>
+            </tr>
+        `;
+    }).join('');
+}
+
+// Lista na tabela de análise as solicitações de troca pendentes que aguardam o aceite ou recusa do membro logado
+async function carregarAnaliseTrocaMembro() {
+    const tabela = document.getElementById('tabelaDadosAnaliseTroca');
+    if (!tabela) {
+		return;
+	}
+
+    const tbody = tabela.querySelector('tbody');
+    const { ok, data } = await apiRequest('../api/trocas.php?filtro=analise_substituto', { method: 'GET' });
+    if (!ok || !data.sucesso) {
+		return;
+	}
+	
+    const lista = data.dados || [];
+    if (lista.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-4">Nenhuma solicitação aguardando seu aceite</td></tr>';
+        return;
+    }
+
+    tbody.innerHTML = lista.map(t => `
+        <tr>
+            <td>${formatarDataBr(t.evento_data)} (${formatarHoraBr(t.evento_hora_inicio)})</td>
+            <td>${escaparHtml(t.evento_nome)}</td>
+            <td>${escaparHtml(t.funcao_nome)}</td>
+            <td>${escaparHtml(t.usuario_origem_nome)}</td>
+            <td>${escaparHtml(t.solicitacao_troca_motivo)}</td>
+            <td>
+                <button class="btn btn-sm btn-success me-1" onclick="responderSubstitutoTroca(${t.solicitacao_troca_id}, 'ACEITAR')" title="Aceitar Substituição"><i class="fa-solid fa-check"></i> Aceitar</button>
+                <button class="btn btn-sm btn-danger" onclick="responderSubstitutoTroca(${t.solicitacao_troca_id}, 'RECUSAR')" title="Recusar Substituição"><i class="fa-solid fa-xmark"></i> Recusar</button>
+            </td>
+        </tr>
+    `).join('');
+}
+
+// Cria e exibe dinamicamente um modal para que a liderança escolha um substituto em solicitações abertas sem destino definido
+async function selecionarSubstitutoModal(elegiveis) {
+    let modalEl = document.getElementById('modalEscolherSubstituto');
+
+    if (!modalEl) {
+        modalEl = document.createElement('div');
+        modalEl.id = 'modalEscolherSubstituto';
+        modalEl.className = 'modal fade';
+        modalEl.tabIndex = -1;
+        modalEl.setAttribute('aria-hidden', 'true');
+
+        modalEl.innerHTML = `
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title">Selecionar Substituto</h5>
+                        <button type="button" class="btn-close"
+                            data-bs-dismiss="modal" aria-label="Fechar"></button>
+                    </div>
+
+                    <form id="formEscolherSubstituto">
+                        <div class="modal-body">
+                            <p>Esta solicitação foi aberta sem substituto definido.</p>
+
+                            <label for="selectSubstituto" class="form-label">
+                                Selecione o membro que assumirá a escala:
+                            </label>
+
+                            <select class="form-select" id="selectSubstituto"
+                                required>
+                                <option value="">Selecione um membro...</option>
+                            </select>
+                        </div>
+
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary"
+                                data-bs-dismiss="modal">
+                                Cancelar
+                            </button>
+
+                            <button type="submit" class="btn btn-success">
+                                Confirmar seleção
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        `;
+
+        document.body.appendChild(modalEl);
+    }
+
+    const select = modalEl.querySelector('#selectSubstituto');
+    const form = modalEl.querySelector('#formEscolherSubstituto');
+
+    select.innerHTML = '<option value="">Selecione um usuário...</option>';
+
+    elegiveis.forEach(usuario => {
+        const option = document.createElement('option');
+        option.value = usuario.usuario_id;
+        const perfil = usuario.usuario_perfil === 'LIDERANCA'
+            ? 'Liderança'
+            : 'Membro';
+
+        option.textContent = `${usuario.usuario_nome_completo} (${perfil})`;
+        select.appendChild(option);
+    });
+
+    return new Promise(resolve => {
+        const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+
+        form.onsubmit = function (event) {
+            event.preventDefault();
+
+            if (!select.value) return;
+
+            const usuarioId = Number(select.value);
+            modal.hide();
+            resolve(usuarioId);
+        };
+
+        modalEl.addEventListener('hidden.bs.modal', function () {
+            resolve(null);
+        }, { once: true });
+
+        modal.show();
+    });
+}
+
+// Envia para a API a resposta (aceite ou recusa) do membro substituto e atualiza as tabelas da interface
+async function responderSubstitutoTroca(trocaId, decisao) {
+    const verbo = decisao === 'ACEITAR' ? 'aceitar' : 'recusar';
+
+    if (!await confirmarAcao(
+        `Deseja realmente ${verbo} esta solicitação de substituição?`
+    )) {
+		return;
+	}
+
+    const { ok, data } = await apiRequest('../api/trocas.php', {
+        method: 'POST',
+        body: JSON.stringify({ acao: 'responder_substituto', solicitacao_troca_id: trocaId, decisao })
+    });
+
+    await mostrarMensagem(data.mensagem, ok && data.sucesso ? 'success' : 'error');
+
+    if (ok && data.sucesso) {
+        carregarSolicitacoesTroca();
+        carregarAnaliseTrocaMembro();
+        carregarResumoHome();
+    }
+}
+
+// Processa a decisão final da liderança (aprovar ou recusar), exigindo escolha de substituto ou confirmação de disponibilidade quando necessário
+async function decidirLiderancaTroca(trocaId, decisao, precisaEscolherDestino, origemId, funcaoId) {
+    let usuarioDestinoId = 0;
+
+    if (decisao === 'APROVAR' && precisaEscolherDestino) {
+        const elegiveis = (cacheOpcoesTroca.substitutos || []).filter(u => {
+            const funcoes = String(u.funcoes_ids || '').split(',');
+
+            return Number(u.usuario_id) !== Number(origemId) && funcoes.includes(String(funcaoId));
+        });
+
+        if (elegiveis.length === 0) {
+            await mostrarMensagem('Não há usuários ativos com habilitação nessa função disponíveis para assumir a escala.', 'warning');
+            return;
+        }
+
+        usuarioDestinoId = await selecionarSubstitutoModal(elegiveis);
+
+        if (!usuarioDestinoId) {
+			return;
+		}
+
+        const escolhido = elegiveis.find(
+            u => Number(u.usuario_id) === usuarioDestinoId
+        );
+
+        if (!await confirmarAcao(
+            `Deseja aprovar a troca e atribuir a escala para ${escolhido.usuario_nome_completo}?`
+        )) {
+            return;
+        }
+
+    } else {
+        const verbo = decisao === 'APROVAR' ? 'aprovar' : 'recusar';
+
+        if (!await confirmarAcao(
+            `Confirmar decisão de ${verbo} esta solicitação de troca?`
+        )) {
+            return;
+        }
+    }
+
+    const payload = {
+        acao: 'decidir_lideranca',
+        solicitacao_troca_id: trocaId,
+        decisao,
+        usuario_destino_id: usuarioDestinoId,
+        confirmar_disponibilidade: false
+    };
+
+    let { ok, data } = await apiRequest('../api/trocas.php', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+    });
+
+    if (ok && data.requer_confirmacao) {
+        if (!await confirmarAcao(data.mensagem)) {
+			return;
+		}
+
+        payload.confirmar_disponibilidade = true;
+
+        ({ ok, data } = await apiRequest('../api/trocas.php', {
+            method: 'POST',
+            body: JSON.stringify(payload)
+        }));
+    }
+
+    await mostrarMensagem(data.mensagem, ok && data.sucesso ? 'success' : 'error');
+
+    if (ok && data.sucesso) {
+        carregarSolicitacoesTroca();
+        carregarEscalas();
+        carregarOpcoesTroca();
+        carregarResumoHome();
+    }
+}
+
+// Cancela uma solicitação de troca em andamento após confirmação do usuário e recarrega os dados da tela
+async function cancelarTroca(trocaId) {
+    if (!await confirmarAcao('Tem certeza que deseja cancelar esta solicitação de troca?')) {
+		return;
+	}
+
+    const { ok, data } = await apiRequest('../api/trocas.php', {
+        method: 'POST',
+        body: JSON.stringify({ acao: 'cancelar', solicitacao_troca_id: trocaId })
+    });
+
+    await mostrarMensagem(data.mensagem, ok && data.sucesso ? 'success' : 'error');
+
+    if (ok && data.sucesso) {
+        carregarSolicitacoesTroca();
+        carregarOpcoesTroca();
+        carregarResumoHome();
+    }
+}
+
+// Consulta a API e exibe o histórico de registros de auditoria do sistema na tabela correspondente
+async function carregarLogsAuditoria() {
+    const tabela = document.getElementById('tabelaDadosLogsAuditoria');
+    if (!tabela) {
+		return;
+	}
+
+    const tbody = tabela.querySelector('tbody');
+    const { ok, data } = await apiRequest('../api/auditoria.php', { method: 'GET' });
+    if (!ok || !data.sucesso) {
+		return;
+	}
+
+    const lista = data.dados || [];
+    if (lista.length === 0) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="8" class="text-center text-muted py-4">
+                    Nenhum registro de auditoria encontrado
+                </td>
+            </tr>
+        `;
+        return;
+    }
+
+    tbody.innerHTML = lista.map(l => `
+        <tr>
+            <td>${l.log_id}</td>
+            <td>${escaparHtml(l.usuario_nome || 'Sistema')}</td>
+            <td><code>${escaparHtml(l.log_acao)}</code></td>
+            <td>${escaparHtml(l.log_tabela)}</td>
+            <td>${l.log_registro_id ?? '-'}</td>
+            <td>${escaparHtml(l.log_descricao)}</td>
+            <td>${escaparHtml(l.log_data_hora_local || l.log_data_hora)}</td>
+            <td>${escaparHtml(l.log_ip || '-')}</td>
+        </tr>
+    `).join('');
+}
+
+// Inicializa os filtros de busca, carrega os dados iniciais de trocas e auditoria e configura o envio do formulário de nova solicitação
+function inicializarTrocasEAuditoria() {
+    filtrarTabelaLocal('campoBuscaSolicitacaoTroca', 'tabelaDadosSolicitacaoTroca');
+    filtrarTabelaLocal('campoBuscaAnaliseTroca', 'tabelaDadosAnaliseTroca');
+
+    carregarOpcoesTroca();
+    carregarSolicitacoesTroca();
+    carregarAnaliseTrocaMembro();
+    carregarLogsAuditoria();
+
+    const formTroca = document.getElementById('formCadastrarSolicitacaoTroca');
+    if (formTroca) {
+        formTroca.addEventListener('submit', async function (e) {
+            e.preventDefault();
+			
+			const liberarEnvio = bloquearEnvioFormulario(formTroca);
+			if (!liberarEnvio) {
+				return;
+			}
+
+			try {
+				const escalaId = document.getElementById('escalaSolicitacaoTroca').value;
+				if (!escalaId) {
+					await mostrarMensagem('Selecione uma escala clicando no botão "Selecionar".', 'warning');
+					return;
+				}
+
+				const payload = {
+					acao: 'criar',
+					escalaSolicitacaoTroca: escalaId,
+					usuarioDestinoSolicitacaoTroca: document.getElementById('usuarioDestinoSolicitacaoTroca').value,
+					motivoSolicitacaoTroca: document.getElementById('motivoSolicitacaoTroca').value,
+					observacoesMotivoOutros: document.getElementById('observacoesMotivoOutros').value,
+					confirmar_disponibilidade: false
+				};
+
+				let { ok, data } = await apiRequest('../api/trocas.php', {
+					method: 'POST',
+					body: JSON.stringify(payload)
+				});
+
+				if (ok && data.requer_confirmacao) {
+					if (!await confirmarAcao(data.mensagem)) return;
+					payload.confirmar_disponibilidade = true;
+					({ ok, data } = await apiRequest('../api/trocas.php', {
+						method: 'POST',
+						body: JSON.stringify(payload)
+					}));
+				}
+
+				if (ok && data.sucesso) {
+                    await fecharModalAntesDeMensagem('modalCadastrarSolicitacaoTroca', data.mensagem, 'success');
+					formTroca.reset();
+					const selectDestino = document.getElementById('usuarioDestinoSolicitacaoTroca');
+					if (selectDestino) {
+						selectDestino.innerHTML = '<option value="">Selecione o usuário destino...</option>';
+					}
+					carregarSolicitacoesTroca();
+					carregarOpcoesTroca();
+					carregarResumoHome();
+				} else {
+                await fecharModalAntesDeMensagem('modalCadastrarSolicitacaoTroca', data.mensagem, 'error');
+            }
+			} catch (erro) {
+				console.error('Erro ao cadastrar:', erro);
+				await mostrarMensagem('Não foi possível concluir o cadastro. Verifique sua conexão e tente novamente.', 'error');
+			} finally {
+				liberarEnvio();
+			}
+        });
     }
 }
