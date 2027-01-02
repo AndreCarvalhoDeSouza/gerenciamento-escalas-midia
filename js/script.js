@@ -29,7 +29,6 @@ async function apiRequest(url, options = {}) {
         ok: response.ok, status: response.status, data
     };
 }
-
 // Exibe um modal Bootstrap dinâmico para avisos e confirmações, retornando uma Promise (true/false).
 function abrirModalInteracao(mensagem, tipo = 'info', confirmacao = false) {
     return new Promise(resolve => {
@@ -238,7 +237,6 @@ if (loginForm) {
 }
 
 const formTrocarSenha = document.getElementById('formTrocarSenha');
-
 // Verifica o envio do formulário de troca de senha, valida os dados via API e redireciona ou exibe um alerta de erro
 if (formTrocarSenha) {
     formTrocarSenha.addEventListener('submit', async function (event) {
@@ -382,6 +380,7 @@ function formatarHoraBr(hora) {
     return hora.substring(0, 5);
 }
 
+// Filtra as linhas de uma tabela em tempo real pelo texto digitado e atualiza a paginação.
 function filtrarTabelaLocal(inputId, tabelaId) {
 	const input = document.getElementById(inputId); 
 	const tabela = document.getElementById(tabelaId); 
@@ -390,46 +389,77 @@ function filtrarTabelaLocal(inputId, tabelaId) {
 		return;
 	}
 	
+	configurarPaginacao(tabelaId);
+	
+	const estado = estadosPaginacao.get(tabela);
+	
+	estado.aplicarFiltro = function () {
+		const termo = input.value.toLowerCase().trim();
+
+        tabela.querySelectorAll('tbody tr').forEach(linha => {
+            if (linha.querySelector('td[colspan]')) return;
+
+            const texto = linha.textContent.toLowerCase();
+
+            linha.dataset.filtroVisivel = texto.includes(termo) ? 'true' : 'false';
+        });
+	}
+	
 	input.addEventListener('input', function () {
-		const termo = this.value.toLowerCase().trim();
-		const linhas = tabela.querySelectorAll('tbody tr'); 
-		
-		linhas.forEach(tr => {
-			
-			const texto = tr.textContent.toLowerCase(); 
-			tr.style.display = texto.includes(termo) ? '' : 'none'; 
-		}); 
-	}); 
+		estado.paginaAtual = 1;
+        atualizarPaginacao(tabela);
+	});
+	
+	atualizarPaginacao(tabela);
 }
 
+// Configura a busca por texto e o filtro por tipo na tabela de disponibilidades, atualizando a paginação conforme o perfil do usuário.
 function configurarFiltroDisponibilidades() {
     const campoBusca = document.getElementById('campoBuscaDisponibilidade');
     const campoTipo = document.getElementById('campoFiltroTipoDisponibilidade');
     const tabela = document.getElementById('tabelaDadosDisponibilidade');
 
-    if (!tabela) {
+    if (!campoBusca || !campoTipo || !tabela) {
 		return;
 	}
+	
+	configurarPaginacao('tabelaDadosDisponibilidade');
+	
+	const estado = estadosPaginacao.get(tabela);
 
-    function aplicarFiltro() {
-        const termo = (campoBusca?.value || '').toLowerCase().trim();
-        const tipo = campoTipo?.value || '';
+    estado.aplicarFiltro = function () {
+        const termo = campoBusca.value.toLowerCase().trim();
+        const tipoSelecionado = campoTipo.value.toLowerCase();
 
-        tabela.querySelectorAll('tbody tr').forEach(tr => {
-            if (tr.querySelector('td[colspan]')) return;
-            const texto = tr.textContent.toLowerCase();
-            const bateTermo = texto.includes(termo);
-            const bateTipo = !tipo || texto.includes(tipo.toLowerCase());
-            tr.style.display = (bateTermo && bateTipo) ? '' : 'none';
+        const isAdmin = window.usuarioLogado?.perfil === 'ADMINISTRADOR';
+
+        const indiceColunaTipo = isAdmin ? 2 : 1;
+
+        tabela.querySelectorAll('tbody tr').forEach(linha => {
+            if (linha.querySelector('td[colspan]')) return;
+
+            const texto = linha.textContent.toLowerCase();
+
+            const tipo = linha.cells[indiceColunaTipo]
+                ?.textContent.trim().toLowerCase();
+
+            const correspondeTexto = texto.includes(termo);
+            const correspondeTipo = tipo === tipoSelecionado;
+
+            linha.dataset.filtroVisivel =
+                correspondeTexto && correspondeTipo ? 'true' : 'false';
         });
+    };
+	
+    function aplicarFiltros() {
+        estado.paginaAtual = 1;
+        atualizarPaginacao(tabela);
     }
 
-    if (campoBusca) {
-		campoBusca.addEventListener('input', aplicarFiltro);
-	}
-    if (campoTipo) {
-		campoTipo.addEventListener('change', aplicarFiltro);
-	}
+    campoBusca.addEventListener('input', aplicarFiltros);
+    campoTipo.addEventListener('change', aplicarFiltros);
+
+    atualizarPaginacao(tabela);
 }
 
 // Busca os dados da API e renderiza a mensagem de boas-vindas e os cards de indicadores na tela inicial.
@@ -535,6 +565,8 @@ async function carregarUsuarios() {
                 </td>
             </tr>
         `;
+		
+		finalizarCarregamentoTabela(tabela);
         return;
     }
 
@@ -584,6 +616,8 @@ async function carregarUsuarios() {
 			`;
 		}
     }).join('');
+	
+	finalizarCarregamentoTabela(tabela);
 }
 
 // Carrega os dados de um usuário específico no formulário modal para permitir a edição pelo administrador.
@@ -707,6 +741,8 @@ async function carregarFuncoes() {
 
     if (data.dados.length === 0) {
         tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted py-4">Nenhuma função cadastrada</td></tr>';
+		
+		finalizarCarregamentoTabela(tabela);
         return;
     }
 
@@ -725,6 +761,8 @@ async function carregarFuncoes() {
             </tr>
         `;
     }).join('');
+	
+	finalizarCarregamentoTabela(tabela);
 }
 
 // Alterna o status (ativo/inativo) de uma função na API e recarrega a tabela e as opções de escala.
@@ -768,6 +806,8 @@ async function carregarTiposEvento() {
 
         if (lista.length === 0) {
             tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted py-4">Nenhum tipo de evento cadastrado</td></tr>';
+			
+			finalizarCarregamentoTabela(tabela);
             return;
         }
 
@@ -789,6 +829,8 @@ async function carregarTiposEvento() {
                 </tr>
             `;
         }).join('');
+		
+		finalizarCarregamentoTabela(tabela);
     }
 }
 
@@ -1033,6 +1075,8 @@ async function carregarEventos() {
     if (lista.length === 0) {
         const cols = isAdmin ? 8 : (isMembro ? 6 : 7);
         tbody.innerHTML = `<tr><td colspan="${cols}" class="text-center text-muted py-4">Nenhum evento cadastrado</td></tr>`;
+		
+		finalizarCarregamentoTabela(tabela);
         return;
     }
 
@@ -1090,6 +1134,8 @@ async function carregarEventos() {
             </tr>
         `;
     }).join('');
+	
+	finalizarCarregamentoTabela(tabela);
 }
 
 // Abre um modal para o usuário informar e validar o horário de término real do evento
@@ -1319,6 +1365,8 @@ async function carregarDisponibilidades() {
 
     if (data.dados.length === 0) {
         tbody.innerHTML = `<tr><td colspan="${isAdmin ? 9 : 7}" class="text-center text-muted py-4">Nenhuma disponibilidade cadastrada</td></tr>`;
+		
+		finalizarCarregamentoTabela(tabela);
         return;
     }
 
@@ -1374,6 +1422,8 @@ async function carregarDisponibilidades() {
 			`;
 		}
     }).join('');
+	
+	finalizarCarregamentoTabela(tabela);
 
     const campoBusca = document.getElementById('campoBuscaDisponibilidade');
     const campoTipo = document.getElementById('campoFiltroTipoDisponibilidade');
@@ -1559,6 +1609,7 @@ async function carregarEscalas() {
         const cols = isAdmin ? 9 : (isMembro ? 5 : 8);
         tbody.innerHTML = `<tr><td colspan="${cols}" class="text-center text-muted py-4">Nenhuma escala cadastrada</td></tr>`;
         
+		finalizarCarregamentoTabela(tabela);
         return;
     }
 
@@ -1617,7 +1668,8 @@ async function carregarEscalas() {
             </tr>
         `;
     }).join('');
-
+	
+	finalizarCarregamentoTabela(tabela);
 }
 
 // Valida permissões, carrega os dados de uma escala pendente de aceite e preenche o formulário modal para edição
@@ -1704,6 +1756,252 @@ async function responderEscala(escalaId, acao) {
 		carregarOpcoesTroca();
         carregarResumoHome();
     }
+}
+
+// Armazena o estado da paginação associado a cada tabela sem impedir a coleta de lixo da memória.
+const estadosPaginacao = new WeakMap();
+
+// Cria e insere os controles de paginação e o seletor de itens por página abaixo da tabela.
+function configurarPaginacao(tabelaId) {
+    const tabela = document.getElementById(tabelaId);
+
+    if (!tabela || !tabela.tBodies.length) return;
+
+    // Evita criar controles duplicados.
+    if (estadosPaginacao.has(tabela)) {
+        atualizarPaginacao(tabela);
+        return;
+    }
+
+    const controles = document.createElement('div');
+
+    controles.className =
+        'd-flex flex-column flex-md-row justify-content-between align-items-center gap-2 mt-3';
+
+    controles.innerHTML = `
+        <nav aria-label="Paginação da tabela">
+            <ul class="pagination pagination-sm mb-0"></ul>
+        </nav>
+
+        <div class="d-flex align-items-center gap-2">
+            <label class="form-label mb-0 text-nowrap">
+                Linhas por página:
+            </label>
+
+            <select class="form-select form-select-sm"
+                    style="width: auto;">
+                <option value="10">10</option>
+                <option value="25">25</option>
+                <option value="50">50</option>
+                <option value="100">100</option>
+            </select>
+        </div>
+    `;
+
+    const areaTabela = tabela.closest('.table-responsive') || tabela;
+
+    areaTabela.insertAdjacentElement('afterend', controles);
+
+    const estado = {
+        paginaAtual: 1,
+        limite: 10,
+        controles
+    };
+
+    estadosPaginacao.set(tabela, estado);
+
+    const seletorLimite = controles.querySelector('select');
+
+    seletorLimite.addEventListener('change', function () {
+        estado.limite = Number(this.value);
+        estado.paginaAtual = 1;
+        atualizarPaginacao(tabela);
+    });
+
+    controles.addEventListener('click', function (e) {
+        const botao = e.target.closest('[data-pagina]');
+
+        if (!botao) return;
+
+        estado.paginaAtual = Number(botao.dataset.pagina);
+
+        atualizarPaginacao(tabela);
+    });
+
+    atualizarPaginacao(tabela);
+}
+
+// Aplica os filtros ativos, exibe apenas as linhas da página atual e atualiza os controles da tabela.
+function atualizarPaginacao(tabela) {
+    const estado = estadosPaginacao.get(tabela);
+
+    if (!estado || !tabela.tBodies.length) return;
+
+    // Reaplica a pesquisa/filtro aos registros recém-carregados.
+    if (typeof estado.aplicarFiltro === 'function') {
+        estado.aplicarFiltro();
+    }
+
+    const tbody = tabela.tBodies[0];
+    const todasLinhas = Array.from(tbody.rows);
+
+    const linhasDados = todasLinhas.filter(
+        linha => !linha.querySelector('td[colspan]')
+    );
+
+    const linhasFiltradas = linhasDados.filter(
+        linha => linha.dataset.filtroVisivel !== 'false'
+    );
+
+    const totalPaginas = Math.max(
+        1,
+        Math.ceil(linhasFiltradas.length / estado.limite)
+    );
+
+    estado.paginaAtual = Math.min(estado.paginaAtual, totalPaginas);
+
+    const inicio = (estado.paginaAtual - 1) * estado.limite;
+    const fim = inicio + estado.limite;
+
+    linhasDados.forEach(linha => {
+        linha.style.display = 'none';
+    });
+
+    linhasFiltradas.slice(inicio, fim).forEach(linha => {
+        linha.style.display = '';
+    });
+
+    todasLinhas
+        .filter(linha => linha.querySelector('td[colspan]'))
+        .forEach(linha => {
+            linha.style.display =
+                linhasFiltradas.length === 0 ? '' : 'none';
+        });
+
+    renderizarBotoesPaginacao(
+        estado,
+        totalPaginas,
+        linhasFiltradas.length
+    );
+}
+
+// Gera os botões numéricos, reticências e o texto de resumo da contagem de registros na paginação.
+function renderizarBotoesPaginacao(estado, totalPaginas, totalRegistros) {
+    const lista = estado.controles.querySelector('.pagination');
+
+    lista.innerHTML = '';
+
+    function adicionarBotao(texto, pagina, desabilitado = false, ativo = false) {
+        const item = document.createElement('li');
+        item.className = `page-item${desabilitado ? ' disabled' : ''}${ativo ? ' active' : ''}`;
+
+        const botao = document.createElement('button');
+        botao.type = 'button';
+        botao.className = 'page-link';
+        botao.textContent = texto;
+
+        if (!desabilitado) {
+            botao.dataset.pagina = pagina;
+        }
+
+        item.appendChild(botao);
+        lista.appendChild(item);
+    }
+
+    function adicionarReticencias() {
+        const item = document.createElement('li');
+        item.className = 'page-item disabled';
+
+        const texto = document.createElement('span');
+        texto.className = 'page-link';
+        texto.textContent = '...';
+
+        item.appendChild(texto);
+        lista.appendChild(item);
+    }
+
+    adicionarBotao(
+        '‹',
+        estado.paginaAtual - 1,
+        estado.paginaAtual === 1
+    );
+
+    let paginas = [];
+
+    if (totalPaginas <= 5) {
+        paginas = Array.from(
+            { length: totalPaginas },
+            (_, i) => i + 1
+        );
+    } else if (estado.paginaAtual <= 4) {
+        paginas = [1, 2, 3, 4, '...', totalPaginas];
+    } else if (estado.paginaAtual >= totalPaginas - 3) {
+        paginas = [
+            1,
+            '...',
+            totalPaginas - 3,
+            totalPaginas - 2,
+            totalPaginas - 1,
+            totalPaginas
+        ];
+    } else {
+        paginas = [
+            1,
+            '...',
+            estado.paginaAtual - 1,
+            estado.paginaAtual,
+            estado.paginaAtual + 1,
+            '...',
+            totalPaginas
+        ];
+    }
+
+    paginas.forEach(pagina => {
+        if (pagina === '...') {
+            adicionarReticencias();
+        } else {
+            adicionarBotao(
+                String(pagina),
+                pagina,
+                false,
+                pagina === estado.paginaAtual
+            );
+        }
+    });
+
+    adicionarBotao(
+        '›',
+        estado.paginaAtual + 1,
+        estado.paginaAtual === totalPaginas
+    );
+
+    const inicio = totalRegistros === 0
+        ? 0
+        : (estado.paginaAtual - 1) * estado.limite + 1;
+
+    const fim = Math.min(
+        estado.paginaAtual * estado.limite,
+        totalRegistros
+    );
+
+    let resumo = estado.controles.querySelector('.resumo-paginacao');
+
+    if (!resumo) {
+        resumo = document.createElement('small');
+        resumo.className = 'text-muted resumo-paginacao';
+        estado.controles.appendChild(resumo);
+    }
+
+    resumo.textContent =
+        `Exibindo ${inicio}–${fim} de ${totalRegistros} registros`;
+}
+
+// Inicializa e atualiza a paginação da tabela após o carregamento dos dados.
+function finalizarCarregamentoTabela(tabela) {
+    if (!tabela) return;
+
+    configurarPaginacao(tabela.id);
+    atualizarPaginacao(tabela);
 }
 
 // Inicializa os filtros de busca, carrega os dados iniciais e configura o envio e reset dos formulários de Eventos, Disponibilidades e Escalas
@@ -2150,6 +2448,8 @@ async function carregarSolicitacoesTroca() {
     if (lista.length === 0) {
         const cols = isAdmin ? 13 : (isMembro ? 10 : 12);
         tbody.innerHTML = `<tr><td colspan="${cols}" class="text-center text-muted py-4">Nenhuma solicitação cadastrada</td></tr>`;
+		
+		finalizarCarregamentoTabela(tabela);
         return;
     }
 
@@ -2212,6 +2512,8 @@ async function carregarSolicitacoesTroca() {
             </tr>
         `;
     }).join('');
+	
+	finalizarCarregamentoTabela(tabela);
 }
 
 // Lista na tabela de análise as solicitações de troca pendentes que aguardam o aceite ou recusa do membro logado
@@ -2230,6 +2532,8 @@ async function carregarAnaliseTrocaMembro() {
     const lista = data.dados || [];
     if (lista.length === 0) {
         tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-4">Nenhuma solicitação aguardando seu aceite</td></tr>';
+		
+		finalizarCarregamentoTabela(tabela);
         return;
     }
 
@@ -2246,6 +2550,8 @@ async function carregarAnaliseTrocaMembro() {
             </td>
         </tr>
     `).join('');
+	
+	finalizarCarregamentoTabela(tabela);
 }
 
 // Cria e exibe dinamicamente um modal para que a liderança escolha um substituto em solicitações abertas sem destino definido
@@ -2481,6 +2787,8 @@ async function carregarLogsAuditoria() {
                 </td>
             </tr>
         `;
+		
+		finalizarCarregamentoTabela(tabela);
         return;
     }
 
@@ -2496,6 +2804,8 @@ async function carregarLogsAuditoria() {
             <td>${escaparHtml(l.log_ip || '-')}</td>
         </tr>
     `).join('');
+	
+	finalizarCarregamentoTabela(tabela);
 }
 
 // Inicializa os filtros de busca, carrega os dados iniciais de trocas e auditoria e configura o envio do formulário de nova solicitação
